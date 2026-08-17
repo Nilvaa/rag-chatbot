@@ -6,29 +6,40 @@ import chromadb
 pdf_path="data/documents/Business-Conduct-Policy.pdf"
 reader=PdfReader(pdf_path)
 
-text=""
+#extract page by page
+pages=[]
 
-for page in reader.pages:
+for page_number,page in enumerate(reader.pages,start=1):
     page_text=page.extract_text()
 
     if page_text:
-        text+=page_text+"\n"
+        pages.append({
+            "page":page_number,
+            "text":page_text
+        })
 
-#spliting text to chunks
-words=text.split()
+#create chunks
 chunk_size=600
 overlap=100
 
 chunks=[]
-start=0
+metadatas=[]
 
-while start<len(words):
-    end=start + chunk_size
-    chunk=" ".join(words[start:end])
-    chunks.append(chunk)
-    start+=chunk_size-overlap
+for page in pages:
+    words=page["text"].split()
+    start=0 
 
-print("Number of chunks:",len(chunks))
+    while start<len(words):
+        end=start+chunk_size
+        chunk=" ".join(words[start:end])
+        chunks.append(chunk)
+
+        metadatas.append({
+            "source":"Business-Conduct-Policy.pdf",
+            "page":page["page"]
+        })
+        start+=chunk_size-overlap
+print("Numbers of chunks:",len(chunks))
 
 #load embedding model
 model=SentenceTransformer("all-MiniLM-L6-v2")
@@ -39,7 +50,14 @@ embeddings=model.encode(chunks)
 #db creation
 client=chromadb.PersistentClient(path="./chroma_db")
 
-collection=client.get_or_create_collection(
+#delete old collection
+try:
+    client.delete_collection(name="apple_policy")
+except:
+    pass
+
+#create new collection
+collection=client.create_collection(
     name="apple_policy"
 )
 
@@ -47,7 +65,8 @@ collection=client.get_or_create_collection(
 collection.add(
     ids=[str(i) for i in range(len(chunks))],
     documents=chunks,
-    embeddings=embeddings.tolist()
+    embeddings=embeddings.tolist(),
+    metadatas=metadatas
 )
 
 print("Documents successfully stored in ChromaDB.")
